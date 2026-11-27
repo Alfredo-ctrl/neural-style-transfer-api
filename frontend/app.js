@@ -22,6 +22,8 @@ const iterationsInput = document.getElementById("iterations-input");
 const iterationsVal = document.getElementById("iterations-val");
 const styleWeightInput = document.getElementById("style-weight-input");
 const styleWeightVal = document.getElementById("style-weight-val");
+const contentWeightInput = document.getElementById("content-weight-input");
+const contentWeightVal = document.getElementById("content-weight-val");
 
 let contentFile = null;
 let styleFile = null;
@@ -45,6 +47,7 @@ const uiCopy = {
     runSetup: "Run setup",
     iterations: "Iterations",
     styleWeight: "Style weight",
+    contentWeight: "Content weight",
     runTransfer: "Run transfer",
     contentNoteTitle: "Content",
     contentNote: "Preserves structure and object layout.",
@@ -66,27 +69,28 @@ const uiCopy = {
     repo: "Repositorio",
     eyebrow: "Laboratorio de imagen con PyTorch",
     headline: "Mezcla una foto con un estilo de referencia.",
-    lede: "Sube una imagen de contenido y una de estilo, ajusta la optimizacion y deja que el backend genere un PNG estilizado.",
+    lede: "Sube una imagen de contenido y una de estilo, ajusta la optimización y deja que el backend genere un PNG estilizado.",
     contentImage: "Imagen base",
     contentHint: "La foto o escena que quieres conservar.",
     styleImage: "Imagen de estilo",
     styleHint: "La fuente de color, textura y trazos.",
-    runSetup: "Configuracion",
+    runSetup: "Configuración",
     iterations: "Iteraciones",
     styleWeight: "Peso de estilo",
+    contentWeight: "Peso de contenido",
     runTransfer: "Ejecutar transferencia",
     contentNoteTitle: "Contenido",
-    contentNote: "Conserva estructura y composicion.",
+    contentNote: "Conserva estructura y composición.",
     styleNoteTitle: "Estilo",
     styleNote: "Transfiere texturas usando Gram loss.",
     outputNoteTitle: "Salida",
     outputNote: "Disponible como PNG al terminar el trabajo.",
-    featureTitle: "Extraccion de rasgos",
+    featureTitle: "Extracción de rasgos",
     featureCopy: "VGG19 lee rasgos de contenido y estilo desde capas convolucionales.",
-    optimizationTitle: "Optimizacion",
+    optimizationTitle: "Optimización",
     optimizationCopy: "L-BFGS actualiza la imagen final directamente sin entrenar un modelo nuevo.",
     deliveryTitle: "Entrega",
-    deliveryCopy: "FastAPI ejecuta trabajos asincronos y sirve las imagenes completadas."
+    deliveryCopy: "FastAPI ejecuta trabajos asíncronos y sirve las imágenes completadas."
   }
 };
 
@@ -114,6 +118,10 @@ iterationsInput.addEventListener("input", () => {
 
 styleWeightInput.addEventListener("input", () => {
   styleWeightVal.textContent = formatStyleWeight(styleWeightInput.value);
+});
+
+contentWeightInput.addEventListener("input", () => {
+  contentWeightVal.textContent = contentWeightInput.value;
 });
 
 function setupDropZone(zone, input, onFile) {
@@ -178,31 +186,53 @@ function setLoading(loading) {
 }
 
 function setStatus(status, jobId, message) {
+  const label = status || "unknown";
   statusBar.hidden = false;
   statusIndicator.className = "status-indicator";
-  if (status === "completed") statusIndicator.classList.add("completed");
-  if (status === "failed") statusIndicator.classList.add("failed");
-  statusText.textContent = message || (status.charAt(0).toUpperCase() + status.slice(1));
+  if (label === "completed") statusIndicator.classList.add("completed");
+  if (label === "failed") statusIndicator.classList.add("failed");
+  statusText.textContent = message || (label.charAt(0).toUpperCase() + label.slice(1));
   jobIdDisplay.textContent = jobId ? `#${jobId.slice(0, 8)}` : "";
 }
 
 async function pollJob(jobId) {
   try {
     const res = await fetch(`${API_BASE}/style/status/${jobId}`);
+    if (!res.ok) {
+      let detail = res.statusText || `HTTP ${res.status}`;
+      try { detail = (await res.json()).detail || detail; } catch {}
+      clearInterval(pollingInterval);
+      pollingInterval = null;
+      setLoading(false);
+      setStatus("failed", jobId, `Status error: ${detail}`);
+      return;
+    }
+
     const data = await res.json();
+    if (!data.status) {
+      clearInterval(pollingInterval);
+      pollingInterval = null;
+      setLoading(false);
+      setStatus("failed", jobId, "Unexpected status response.");
+      return;
+    }
+
     setStatus(data.status, jobId);
 
     if (data.status === "completed") {
       clearInterval(pollingInterval);
+      pollingInterval = null;
       setLoading(false);
       showResult(jobId);
     } else if (data.status === "failed") {
       clearInterval(pollingInterval);
+      pollingInterval = null;
       setLoading(false);
       setStatus("failed", jobId, `Transfer failed: ${data.error || "unknown error"}`);
     }
   } catch {
     clearInterval(pollingInterval);
+    pollingInterval = null;
     setLoading(false);
     setStatus("failed", null, "Network error while polling status.");
   }
@@ -240,6 +270,7 @@ transferBtn.addEventListener("click", async () => {
   formData.append("style_image", styleFile);
   formData.append("iterations", iterationsInput.value);
   formData.append("style_weight", styleWeightInput.value);
+  formData.append("content_weight", contentWeightInput.value);
 
   try {
     const res = await fetch(`${API_BASE}/style/transfer`, {
@@ -257,7 +288,7 @@ transferBtn.addEventListener("click", async () => {
 
     const data = await res.json();
     currentJobId = data.job_id;
-    setStatus("queued", currentJobId, "Queued - processing may take 1-3 minutes");
+    setStatus("queued", currentJobId, "Queued - waiting for the worker");
 
     pollingInterval = setInterval(() => pollJob(currentJobId), 3000);
   } catch {
