@@ -6,18 +6,21 @@ from fastapi import APIRouter, UploadFile, File, Form, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 
 from app.core.config import settings
-from app.core.validators import validate_image, validate_file_size
+from app.core.validators import validate_image, validate_file_size, validate_image_bytes
 from app.services.style_transfer import launch_style_transfer_job, get_job
 
 router = APIRouter(prefix="/style", tags=["Neural Style Transfer"])
 
 
 async def _save_upload(file: UploadFile, directory: str) -> str:
+    validate_image(file)
     ext = file.filename.rsplit(".", 1)[-1].lower()
     filename = f"{uuid.uuid4()}.{ext}"
     path = os.path.join(directory, filename)
-    content = await file.read()
+    limit = settings.MAX_IMAGE_SIZE_MB * 1024 * 1024
+    content = await file.read(limit + 1)
     validate_file_size(len(content))
+    validate_image_bytes(content)
     async with aiofiles.open(path, "wb") as f:
         await f.write(content)
     return path
@@ -36,7 +39,12 @@ async def submit_transfer(
 
     settings.ensure_dirs()
     content_path = await _save_upload(content_image, settings.UPLOAD_DIR)
-    style_path = await _save_upload(style_image, settings.UPLOAD_DIR)
+    try:
+        style_path = await _save_upload(style_image, settings.UPLOAD_DIR)
+    except Exception:
+        if os.path.exists(content_path):
+            os.remove(content_path)
+        raise
 
     job_id = await launch_style_transfer_job(
         content_path=content_path,
