@@ -1,29 +1,16 @@
-<p align="center">
-</p>
-
-<p align="center">
-  <img src="https://img.shields.io/badge/BACKBONE-VGG19%20PRETRAINED-0F172A?style=flat-square&labelColor=05080F&color=0284C7" alt="BACKBONE: VGG19 PRETRAINED" />
-  <img src="https://img.shields.io/badge/FRAMEWORK-PYTORCH-0F172A?style=flat-square&labelColor=05080F&color=1E293B" alt="FRAMEWORK: PYTORCH" />
-  <img src="https://img.shields.io/badge/API-FASTAPI%20REST-0F172A?style=flat-square&labelColor=05080F&color=1E293B" alt="API: FASTAPI REST" />
-  <img src="https://img.shields.io/badge/INTERFACE-WEB%20WORKBENCH-0F172A?style=flat-square&labelColor=05080F&color=1E293B" alt="INTERFACE: WEB WORKBENCH" />
-</p>
-
----
-
 # Neural Style Transfer API
 
-A FastAPI and PyTorch project for applying neural style transfer to images. The app includes a focused web workbench and a documented API for submitting style transfer jobs, checking status, and downloading results.
+A local, experimental FastAPI and PyTorch service for applying neural style transfer to images. It includes a web workbench and a REST API for submitting jobs, polling status, and downloading PNG results.
 
 ![NST Engine workbench](assets/nst-workbench.png)
 
 ## What It Does
 
-- Accepts a content image and a style reference image.
-- Runs a VGG19-based neural style transfer pipeline.
-- Uses content loss, Gram matrix style loss, and L-BFGS optimization.
-- Processes jobs asynchronously so requests return quickly.
-- Serves a clean browser workbench for local testing.
-- Exposes API documentation through Swagger UI.
+- Accepts a content image and a style reference image (`jpg`, `jpeg`, `png`, `webp`).
+- Validates uploaded files with extension checks, size limits, and `Image.verify()` before saving.
+- Runs a VGG19-based neural style transfer pipeline (content loss, Gram matrix style loss, L-BFGS optimization) while preserving image aspect ratio.
+- Runs jobs asynchronously in a single background worker thread so HTTP requests return immediately.
+- Serves a browser workbench for local testing and Swagger UI at `/docs`.
 
 ## Project Structure
 
@@ -38,14 +25,26 @@ neural-style-transfer-api/
       style.py
     services/
       style_transfer.py
+    __init__.py
     main.py
+  assets/
+    nst-workbench.png
   frontend/
     index.html
     style.css
     app.js
-  server.py
+  tests/
+    conftest.py
+    test_api.py
+    test_validators.py
+  .env.example
+  .gitignore
   Dockerfile
+  LICENSE
+  README.md
   requirements.txt
+  requirements-dev.txt
+  server.py
 ```
 
 ## API
@@ -60,9 +59,25 @@ neural-style-transfer-api/
 
 ## Setup
 
+Create and activate a virtual environment:
+
+Linux / macOS:
+
 ```bash
+python3 -m venv venv
+source venv/bin/activate
+```
+
+Windows (Command Prompt):
+
+```bat
 python -m venv venv
 venv\Scripts\activate
+```
+
+Install dependencies and start the server:
+
+```bash
 pip install -r requirements.txt
 python server.py
 ```
@@ -75,7 +90,7 @@ http://localhost:8000
 
 ## Configuration
 
-Environment variables can be placed in `.env`.
+Environment variables can be placed in `.env` (see `.env.example`).
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -95,10 +110,27 @@ docker build -t nst-api .
 docker run -p 8000:8000 nst-api
 ```
 
-## Notes
+The Docker image pre-downloads VGG19 ImageNet weights during build so the first request does not trigger a model download.
 
-The first run may download VGG19 weights. CPU execution works but can take several minutes depending on image size and iteration count.
+## Tests
+
+```bash
+pip install -r requirements.txt -r requirements-dev.txt
+pytest
+```
+
+## Limitations & Notes
+
+- **Local / experimental service:** This project is built for local experimentation, not for multi-user hosting.
+- **In-memory job state:** Job statuses live in an in-memory dictionary (`_JOB_STATUS`), so jobs do not persist across server restarts.
+- **No automatic cleanup:** Files written to `uploads/` and `outputs/` stay on disk until removed manually.
+- **Sequential worker:** Style transfer runs inside a single-worker `ThreadPoolExecutor` (`max_workers=1`) to avoid concurrent CPU/GPU memory spikes.
+- **First local run:** Without Docker, the first style transfer downloads VGG19 weights (~550 MB). CPU execution works but takes noticeably longer than CUDA depending on image size and iterations.
 
 ## Author
 
-Alfredo Oliva
+Alfredo Ramos Olivan
+
+## License
+
+MIT — see [LICENSE](LICENSE).
